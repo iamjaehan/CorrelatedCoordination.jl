@@ -132,6 +132,42 @@ end
     @test s.expected_costs[1] <= solve_ce(g, CE()).expected_costs[1] + 1e-8
 end
 
+@testset "runway queue game (RRCE paper)" begin
+    q = runway_queue_game(2, 3; δ = 10.0, ρ = 5.0, υ = [1.0, 2.0, 1.0])
+    @test cost(q, 1, (1, 1, 1)) == 2 * 2 * 10.0          # occupy both, both opponents too
+    @test cost(q, 1, (4, 1, 1)) == 2 * 2 * 5.0           # yield both runways
+    @test cost(q, 1, (1, 4, 4)) == 0.0                   # sole occupant
+    @test cost(q, 2, (4, 4, 1)) == 2.0 * 2 * 2 * 5.0     # υ_2 = 2 scales the cost
+    s = solve_ce(q, RRCE())
+    @test isoptimal(s) && check_equilibrium(q, s)
+end
+
+@testset "duals and simulated play" begin
+    g = runway_queue_game(2, 3; δ = 10.0, ρ = 5.0)
+    σ = [0.5, 1.0, 1.5]
+    s = solve_ce(g, CCCE(alpha = 0.9, sigma = σ))
+    @test length(s.deviation_duals) == s.n_constraints
+    @test all(d -> d.dual >= -1e-9, s.deviation_duals)
+    @test any(d -> d.dual > 1e-6, s.deviation_duals)     # margins are binding here
+    # dual = first-order sensitivity of the optimum to the margin: tightening
+    # σ of player 1 a little raises the cost by ≈ q_α Σ_c λ_c π_c dσ
+    π1 = Dict{Int,Float64}()
+    for (a, p) in zip(s.profiles, s.probs); π1[a[1]] = get(π1, a[1], 0.0) + p; end
+    slope = alpha_to_z(0.9) * sum(d.dual * get(π1, d.ai, 0.0) for d in s.deviation_duals if d.i == 1)
+    h = 1e-4
+    s2 = solve_ce(g, CCCE(alpha = 0.9, sigma = σ .+ [h, 0, 0]))
+    @test (s2.objective_value - s.objective_value) / h ≈ slope rtol = 1e-3
+
+    rng = MersenneTwister(5)
+    ce = solve_ce(g, CE())
+    ev0 = simulate_play(rng, g, ce; sigma = 0.0, nsamples = 2000)
+    @test ev0.deviation_rate == 0.0                      # no noise: nobody leaves a CE
+    @test ev0.expected_cost ≈ sum(ce.expected_costs)
+    ev = simulate_play(rng, g, ce; sigma = σ, nsamples = 2000)
+    evc = simulate_play(rng, g, s; sigma = σ, nsamples = 2000)
+    @test evc.deviation_rate < ev.deviation_rate         # chance constraints reduce deviations
+end
+
 @testset "misc" begin
     @test gini([1.0, 1.0, 1.0]) == 0.0
     @test gini([0.0, 0.0, 3.0]) ≈ 2 / 3

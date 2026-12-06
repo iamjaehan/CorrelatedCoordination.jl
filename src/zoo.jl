@@ -96,3 +96,41 @@ function exclusive_profiles(r::Int, n::Int)
     end
     return F
 end
+
+# -----------------------------------------------------------------------------
+# Runway queue game (Im et al., IEEE L-CSS 2024, Eqs. 16–17)
+# -----------------------------------------------------------------------------
+
+"""
+    runway_queue_game(r, n; δ, ρ = 5.0, υ = ones(n)) -> FunctionGame
+
+Runway queue game of the RRCE paper (Im et al., L-CSS 2024). `n` aircraft queues
+each choose, for every one of `r` runways, whether to occupy or yield it
+(`m = 2^r` actions). The cost is the pairwise sum (Eq. 17)
+
+    J_i(a) = υ_i Σ_{j≠i} Σ_v c(o_iv, o_jv),   c(O,O) = δ, c(O,Y) = 0, c(Y,·) = ρ,
+
+with arrival rate `υ_i`, yield penalty `ρ` (5 in the paper) and collision
+penalty `δ ≫ ρ`. Unlike `vertiport_game`, the yield cost grows with the number
+of other queues. Action labels and ordering are the same as `vertiport_game`.
+"""
+function runway_queue_game(r::Int, n::Int; δ::Real, ρ::Real = 5.0, υ = ones(n))
+    labels = vec(collect(Iterators.product(ntuple(_ -> (true, false), r)...)))
+    m = length(labels)
+    occ = [labels[a][v] for a in 1:m, v in 1:r]
+    length(υ) == n || throw(ArgumentError("υ must have n = $n entries"))
+    υv = Float64.(υ)
+    f = let occ = occ, υv = υv, δ = Float64(δ), ρ = Float64(ρ), r = r, n = n
+        function (i::Int, a)
+            c = 0.0
+            for j in 1:n
+                j == i && continue
+                for v in 1:r
+                    c += occ[a[i], v] ? (occ[a[j], v] ? δ : 0.0) : ρ
+                end
+            end
+            return υv[i] * c
+        end
+    end
+    return FunctionGame(f, ntuple(_ -> m, n); labels = [labels for _ in 1:n])
+end

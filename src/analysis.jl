@@ -145,3 +145,61 @@ gini(s::CESolution) = gini(s.expected_costs)
 """
 fairness_gap(c::AbstractVector{<:Real}) = maximum(c) - minimum(c)
 fairness_gap(s::CESolution) = fairness_gap(s.expected_costs)
+
+"""
+    simulate_play([rng,] g, sol; sigma, nsamples = 1000, tol = 1e-8)
+
+Play the recommendation `nsamples` times under noisy deviation incentives
+(the agent-level noise model of Im et al., L-CSS 2026, Eqs. 5–7):
+
+1. draw a joint recommendation a ~ z;
+2. every agent i draws η_i ~ N(0, σ_i²) and compares following a_i with its best
+   alternative a_i' = argmin_{a_i'} gain(a_i → a_i'), where gain is the expected
+   deviation gain under z (see `violation_probabilities`);
+3. agent i deviates to a_i' iff η_i · p_i(a_i) − gain > tol; all agents decide
+   simultaneously.
+
+Returns `(expected_cost, realized_mean, realized_std, deviation_rate, mean_deviators)`:
+the nominal total cost Σ_i C_i(z), the mean / std of the realized total cost
+Σ_i J_i(a_realized), the fraction of rollouts with at least one deviator, and
+the mean number of deviators per rollout.
+"""
+function simulate_play(rng::AbstractRNG, g::AbstractGame{N}, s::CESolution;
+                       sigma, nsamples::Int = 1000, tol::Real = 1e-8) where {N}
+    isoptimal(s) || throw(ArgumentError("cannot simulate a solution with status $(s.status)"))
+    # best alternative and its gain for every (i, ai) that is recommended with p > 0
+    best = Dict{Tuple{Int,Int},Tuple{Int,Float64,Float64}}()     # (i, ai) => (ai′, gain, p)
+    for r in _deviation_rows(g, s.profiles, s.probs)
+        key = (r.i, r.ai)
+        if !haskey(best, key) || r.gain < best[key][2]
+            best[key] = (r.ai′, r.gain, r.p)
+        end
+    end
+    σp = [_sigma_player(sigma, i) for i in 1:N]
+    realized = Vector{Float64}(undef, nsamples)
+    any_dev = 0
+    n_dev = 0
+    for t in 1:nsamples
+        a = sample_profile(rng, s)
+        a_real = a
+        k = 0
+        for i in 1:N
+            η = σp[i] * randn(rng)
+            b = get(best, (i, a[i]), nothing)
+            b === nothing && continue                     # single-action player
+            ai′, gain, p = b
+            if η * p - gain > tol
+                a_real = Base.setindex(a_real, ai′, i)
+                k += 1
+            end
+        end
+        realized[t] = sum(cost(g, i, a_real) for i in 1:N)
+        any_dev += k > 0
+        n_dev += k
+    end
+    μ = sum(realized) / nsamples
+    sd = nsamples > 1 ? sqrt(sum((x - μ)^2 for x in realized) / (nsamples - 1)) : 0.0
+    return (expected_cost = sum(s.expected_costs), realized_mean = μ, realized_std = sd,
+            deviation_rate = any_dev / nsamples, mean_deviators = n_dev / nsamples)
+end
+simulate_play(g::AbstractGame, s::CESolution; kw...) = simulate_play(default_rng(), g, s; kw...)

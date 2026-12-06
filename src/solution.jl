@@ -19,6 +19,10 @@ Fields
 - `n_candidates`          : |S| (size of the support / candidate set)
 - `n_pure_equilibria`     : number of (CC-)PNE found (hull concepts), else `nothing`
 - `n_constraints`         : number of deviation rows added (deviation concepts)
+- `deviation_duals`       : `(i, ai, ai′, dual)` per deviation row: the shadow price of
+                            obedience constraint (i, ai → ai′) (deviation concepts with
+                            an LP solver that returns duals; rows pruned as redundant are
+                            omitted, their dual is 0)
 - `timings`               : `(search, build, solve, total)` seconds
 - `model`                 : the JuMP model if `keep_model = true`, else `nothing`
 """
@@ -34,6 +38,7 @@ struct CESolution{N,C<:SolutionConcept,O<:AbstractObjective}
     n_candidates::Int
     n_pure_equilibria::Union{Nothing,Int}
     n_constraints::Int
+    deviation_duals::Vector{NamedTuple{(:i, :ai, :ai′, :dual),Tuple{Int,Int,Int,Float64}}}
     timings::NamedTuple{(:search, :build, :solve, :total),NTuple{4,Float64}}
     model::Union{Nothing,JuMP.Model}
 end

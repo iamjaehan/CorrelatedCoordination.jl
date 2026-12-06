@@ -50,10 +50,10 @@ export solve_ce, CESolution, isoptimal, distribution, sample_profile
 # equilibria / analysis
 export is_pure_equilibrium, pure_equilibria,
        expected_costs, equilibrium_slack, check_equilibrium,
-       violation_probabilities, simulate_violations,
+       violation_probabilities, simulate_violations, simulate_play,
        gini, fairness_gap
 # example games
 export chicken, prisoners_dilemma, battle_of_sexes, matching_pennies,
-       vertiport_game, exclusive_profiles
+       vertiport_game, exclusive_profiles, runway_queue_game
 
 end # module

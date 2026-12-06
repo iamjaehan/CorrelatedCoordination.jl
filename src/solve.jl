@@ -53,7 +53,7 @@ function _solve_deviation(g::AbstractGame{N}, concept, objective, support,
     model = Model(optimizer)
     silent && set_silent(model)
 
-    local z, J, nrows
+    local z, J, nrows, rowkeys, rowcons
     t_build = @elapsed begin
         J = [Float64(cost(g, i, S[k])) for i in 1:N, k in 1:d]     # n × d
 
@@ -61,6 +61,8 @@ function _solve_deviation(g::AbstractGame{N}, concept, objective, support,
         @constraint(model, sum(z) == 1)
 
         nrows = 0
+        rowkeys = NTuple{3,Int}[]
+        rowcons = ConstraintRef[]
         coef = Float64[]
         for i in 1:N
             # profiles in S grouped by player i's recommended action
@@ -80,7 +82,8 @@ function _solve_deviation(g::AbstractGame{N}, concept, objective, support,
                     end
                     # every coefficient ≥ 0  ->  implied by z ≥ 0, skip the row
                     all(>=(0), coef) && continue
-                    @constraint(model, sum(coef[t] * z[ks[t]] for t in eachindex(ks)) >= 0)
+                    con = @constraint(model, sum(coef[t] * z[ks[t]] for t in eachindex(ks)) >= 0)
+                    push!(rowkeys, (i, ai, ai′)); push!(rowcons, con)
                     nrows += 1
                 end
             end
@@ -92,7 +95,7 @@ function _solve_deviation(g::AbstractGame{N}, concept, objective, support,
 
     t_solve = @elapsed optimize!(model)
     return _package(g, concept, objective, model, z, J, S, d, nothing, nrows,
-                    t_search, t_build, t_solve, keep_model, t0)
+                    t_search, t_build, t_solve, keep_model, t0; rowkeys, rowcons)
 end
 
 # -----------------------------------------------------------------------------
@@ -112,7 +115,7 @@ function _solve_hull(g::AbstractGame{N}, concept, objective, support, verify,
         tt = (search = t_search, build = 0.0, solve = 0.0, total = time() - t0)
         return CESolution{N,typeof(concept),typeof(objective)}(
             concept, objective, :no_pure_equilibrium, "no (CC-)PNE in the candidate set",
-            E, Float64[], fill(NaN, N), NaN, length(cands), 0, 0, tt, nothing)
+            E, Float64[], fill(NaN, N), NaN, length(cands), 0, 0, _NO_DUALS, tt, nothing)
     end
 
     model = Model(optimizer)
@@ -145,8 +148,12 @@ function _status_symbol(model)
     end
 end
 
+const _DualRow = NamedTuple{(:i, :ai, :ai′, :dual),Tuple{Int,Int,Int,Float64}}
+const _NO_DUALS = _DualRow[]
+
 function _package(::AbstractGame{N}, concept, objective, model, z, J, S, ncand, npe, nrows,
-                  t_search, t_build, t_solve, keep_model, t0) where {N}
+                  t_search, t_build, t_solve, keep_model, t0;
+                  rowkeys = NTuple{3,Int}[], rowcons = ConstraintRef[]) where {N}
     status = _status_symbol(model)
     raw = string(termination_status(model))
     if status === :optimal
@@ -159,9 +166,14 @@ function _package(::AbstractGame{N}, concept, objective, model, z, J, S, ncand, 
         c = fill(NaN, N)
         obj = NaN
     end
+    # shadow prices of the deviation rows (≥ 0 for this min / ≥ form); rows that
+    # were pruned as redundant are inactive and omitted (their dual is 0)
+    duals = (status === :optimal && has_duals(model)) ?
+        [(i = k[1], ai = k[2], ai′ = k[3], dual = Float64(dual(c))) for (k, c) in zip(rowkeys, rowcons)] :
+        _NO_DUALS
     tt = (search = Float64(t_search), build = Float64(t_build), solve = Float64(t_solve),
           total = time() - t0)
     return CESolution{N,typeof(concept),typeof(objective)}(
-        concept, objective, status, raw, S, p, c, obj, ncand, npe, nrows, tt,
+        concept, objective, status, raw, S, p, c, obj, ncand, npe, nrows, duals, tt,
         keep_model ? model : nothing)
 end
