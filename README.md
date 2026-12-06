@@ -145,3 +145,7 @@ computation times can differ from the papers.
 ```julia
 pkg> test CorrelatedCoordination
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
