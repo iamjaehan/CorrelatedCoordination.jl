@@ -149,8 +149,9 @@ pkg> test CorrelatedCoordination
 ## Acknowledgements
 
 This package was developed at The University of Texas at Austin, in the
-Autonomous Systems Group and the CLeAR Lab, as part of the research in the
-papers listed above.
+[Autonomous Systems Group](https://autonomy.oden.utexas.edu/Groups/autonomous-systems-group)
+and the [CLeAR Lab](https://clearoboticslab.github.io/), as part of the
+research in the papers listed above.
 
 ## License
 
