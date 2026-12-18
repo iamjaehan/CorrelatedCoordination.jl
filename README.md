@@ -146,6 +146,12 @@ computation times can differ from the papers.
 pkg> test CorrelatedCoordination
 ```
 
+## Acknowledgements
+
+This package was developed at The University of Texas at Austin, in the
+Autonomous Systems Group and the CLeAR Lab, as part of the research in the
+papers listed above.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
